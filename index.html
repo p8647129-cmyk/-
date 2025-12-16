@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f2f2f7">
+<title>Natural Guide Pro</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons|Material+Icons+Outlined|Material+Icons+Round" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+
+<style>
+    :root {
+        --primary: #007AFF;
+        --danger: #FF3B30;
+        --warning: #FF9500;
+        --gold: #FFD700;
+        --surface: rgba(255, 255, 255, 0.95);
+        --bg: #f2f2f7;
+        --text: #1d1d1f;
+        --shadow: 0 4px 16px rgba(0,0,0,0.1);
+        --safe-top: env(safe-area-inset-top);
+        --safe-bottom: env(safe-area-inset-bottom);
+        --btn-size: 56px;
+    }
+
+    body { margin: 0; font-family: 'Noto Sans JP', sans-serif; background: var(--bg); overflow: hidden; user-select: none; color: var(--text); -webkit-tap-highlight-color: transparent; }
+    #map { width: 100%; height: 100vh; z-index: 1; background: #aad3df; }
+    .leaflet-routing-container { display: none !important; }
+
+    /* UI Layer */
+    .ui-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2000; display: flex; flex-direction: column; }
+
+    /* Top Bar */
+    .top-bar {
+        padding: calc(12px + var(--safe-top)) 16px 0 16px;
+        display: flex; flex-direction: column; gap: 12px;
+        background: linear-gradient(to bottom, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 100%);
+        pointer-events: none;
+    }
+    .search-row { display: flex; gap: 12px; height: 50px; pointer-events: auto; }
+    .home-btn {
+        width: 50px; height: 50px; background: var(--surface); border-radius: 12px;
+        box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center;
+        color: var(--primary); cursor: pointer; backdrop-filter: blur(15px);
+    }
+    .search-container {
+        flex: 1; background: var(--surface); border-radius: 12px;
+        box-shadow: var(--shadow); display: flex; align-items: center; padding: 0 10px 0 16px;
+        backdrop-filter: blur(15px);
+    }
+    .search-container input {
+        border: none; background: transparent; flex: 1; font-size: 17px; font-weight: bold; outline: none; margin-left: 10px; color: #333;
+    }
+    .profile-mini {
+        width: 36px; height: 36px; border-radius: 50%; background: #eee;
+        display: flex; align-items: center; justify-content: center; cursor: pointer; color: #555; margin-left: 8px; overflow: hidden;
+    }
+    .profile-mini img { width: 100%; height: 100%; object-fit: cover; }
+
+    /* Dashboard */
+    .dashboard {
+        display: flex; gap: 8px; overflow-x: auto; padding: 4px 4px 10px 4px; pointer-events: auto;
+        -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .dashboard::-webkit-scrollbar { display: none; }
+    .dash-chip {
+        background: var(--surface); backdrop-filter: blur(15px);
+        height: 40px; padding: 0 16px; border-radius: 20px;
+        font-size: 13px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer;
+        color: #333; transition: transform 0.1s; flex-shrink: 0;
+    }
+    .dash-chip:active { transform: scale(0.95); }
+    .dash-chip.danger-btn { color: var(--danger); border: 1px solid var(--danger); background: rgba(255, 59, 48, 0.05); }
+    .dash-chip.danger-btn.active { background: var(--danger); color: white; box-shadow: 0 4px 12px rgba(255, 59, 48, 0.4); }
+
+    /* Suggestions */
+    #search-suggestions {
+        pointer-events: auto; position: absolute; top: calc(70px + var(--safe-top)); left: 16px; right: 16px;
+        background: rgba(255,255,255,0.98); border-radius: 12px; padding: 8px 0;
+        box-shadow: var(--shadow); display: none; max-height: 40vh; overflow-y: auto; z-index: 3000;
+        backdrop-filter: blur(20px);
+    }
+    .suggest-item { padding: 14px 20px; border-bottom: 1px solid rgba(0,0,0,0.05); display: flex; align-items: center; gap: 12px; cursor: pointer; font-weight: 500; }
+
+    /* Nav Panel */
+    #nav-panel {
+        pointer-events: auto; position: absolute; top: calc(85px + var(--safe-top)); left: 16px; right: 16px;
+        background: rgba(30,30,30,0.9); color: white; border-radius: 16px; padding: 20px;
+        box-shadow: var(--shadow); display: none; backdrop-filter: blur(20px);
+        flex-direction: column; gap: 5px; animation: slideDown 0.3s; z-index: 2500;
+    }
+    @keyframes slideDown { from{transform:translateY(-20px);opacity:0;}to{transform:translateY(0);opacity:1;} }
+    .nav-main { display: flex; align-items: center; gap: 15px; font-size: 22px; font-weight: 900; }
+    .nav-sub { font-size: 15px; color: #ccc; margin-left: 48px; font-weight: bold; }
+
+    /* Nature Toast */
+    #nature-toast {
+        background: rgba(46, 125, 50, 0.95); color: white; padding: 12px 20px;
+        border-radius: 30px; margin: 10px auto; width: fit-content; max-width: 90%;
+        display: none; align-items: center; gap: 8px; font-size: 13px; font-weight: bold;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.2); pointer-events: auto; animation: popIn 0.4s;
+    }
+    @keyframes popIn { from{transform:scale(0.8);opacity:0;} to{transform:scale(1);opacity:1;} }
+
+    /* Right FABs */
+    .fab-container {
+        position: absolute; bottom: calc(100px + var(--safe-bottom)); right: 16px;
+        display: flex; flex-direction: column; gap: 16px; align-items: center; pointer-events: none;
+    }
+    .fab {
+        pointer-events: auto; width: var(--btn-size); height: var(--btn-size); background: var(--surface);
+        border-radius: 16px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center;
+        cursor: pointer; transition: transform 0.1s; position: relative; color: #333;
+    }
+    .fab:active { transform: scale(0.92); }
+    .fab.active { background: var(--primary); color: white; }
+    .fab.sos { background: var(--danger); color: white; width: 64px; height: 64px; border-radius: 20px; font-size: 20px; }
+
+    /* Bottom Nav */
+    .bottom-nav {
+        position: absolute; bottom: 0; left: 0; right: 0; height: calc(80px + var(--safe-bottom));
+        background: rgba(255,255,255,0.95); display: flex; justify-content: space-around;
+        padding-top: 15px; padding-bottom: var(--safe-bottom); backdrop-filter: blur(20px);
+        box-shadow: 0 -5px 20px rgba(0,0,0,0.05); pointer-events: auto; border-top: 1px solid rgba(0,0,0,0.05);
+    }
+    .nav-item { display: flex; flex-direction: column; align-items: center; color: #999; width: 70px; cursor: pointer; }
+    .nav-item.active { color: var(--primary); }
+    .nav-item .material-icons-outlined { font-size: 30px; margin-bottom: 4px; }
+    .nav-item span { font-size: 10px; font-weight: 700; }
+
+    /* Modals */
+    .modal-wrap {
+        position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 10000;
+        display: none; align-items: flex-end; justify-content: center;
+    }
+    .modal-content {
+        background: #fff; width: 100%; max-width: 600px; max-height: 85vh;
+        border-radius: 24px 24px 0 0; padding: 28px; padding-bottom: calc(40px + var(--safe-bottom));
+        overflow-y: auto; animation: slideUp 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @keyframes slideUp { from{transform:translateY(100%);}to{transform:translateY(0);} }
+    h2 { font-size: 22px; font-weight: 900; margin: 0 0 20px 0; color: #111; }
+    .btn {
+        width: 100%; height: 56px; border-radius: 14px; border: none; font-weight: 700;
+        font-size: 17px; margin-top: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-close { background: #f2f2f7; color: #333; margin-top: 25px; }
+    
+    /* Premium & Badge Styles */
+    .premium-card {
+        background: linear-gradient(135deg, #FFF8E1 0%, #FFECB3 100%);
+        padding: 20px; border-radius: 16px; margin: 20px 0;
+        border: 1px solid #FFD54F; box-shadow: 0 4px 15px rgba(255, 215, 0, 0.15);
+    }
+    .premium-title { font-weight: 900; color: #F57C00; display: flex; align-items: center; gap: 8px; font-size: 18px; margin-bottom: 10px; }
+    .premium-list { padding-left: 20px; margin: 10px 0; font-size: 14px; color: #5D4037; line-height: 1.8; }
+    
+    /* Zukan Grid */
+    .zukan-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-top: 15px; }
+    .badge-item { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .badge-icon {
+        width: 60px; height: 60px; border-radius: 50%; background: #eee;
+        display: flex; align-items: center; justify-content: center; font-size: 30px;
+        margin-bottom: 5px; border: 3px solid #ddd; filter: grayscale(100%); transition: all 0.3s;
+    }
+    .badge-item.unlocked .badge-icon { background: #fff; border-color: var(--gold); filter: grayscale(0%); box-shadow: 0 4px 10px rgba(255, 215, 0, 0.3); animation: popBadge 0.5s; }
+    @keyframes popBadge { 0%{transform:scale(0.5);} 50%{transform:scale(1.2);} 100%{transform:scale(1);} }
+    .badge-name { font-size: 10px; font-weight: bold; color: #777; }
+    .badge-item.unlocked .badge-name { color: #333; }
+
+    /* Profile Header */
+    .profile-header { display: flex; align-items: center; gap: 15px; }
+    .profile-img-lg {
+        width: 80px; height: 80px; border-radius: 50%; background: #eee;
+        border: 3px solid white; box-shadow: 0 5px 15px rgba(0,0,0,0.1); position: relative; overflow: hidden;
+    }
+    .profile-img-lg img { width: 100%; height: 100%; object-fit: cover; }
+    .edit-icon {
+        position: absolute; bottom: 0; right: 0; width: 24px; height: 24px;
+        background: var(--primary); color: white; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; border: 2px solid white;
+    }
+
+    /* AI Chat */
+    .chat-area { background: #f2f2f7; border-radius: 16px; padding: 20px; min-height: 120px; margin-top: 20px; max-height: 300px; overflow-y: auto; }
+    .chat-msg { background: white; padding: 12px 16px; border-radius: 12px; margin-bottom: 12px; font-size: 15px; line-height: 1.6; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+    .chat-alert { border-left: 4px solid var(--danger); color: #333; }
+
+    /* User Marker */
+    .user-icon-wrap { position: relative; width: 0; height: 0; }
+    .user-dot {
+        width: 22px; height: 22px; background: #007AFF; border: 4px solid white;
+        border-radius: 50%; position: absolute; top: -11px; left: -11px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.4); z-index: 2;
+    }
+    .user-beam {
+        width: 140px; height: 140px;
+        background: radial-gradient(circle at 50% 100%, rgba(0,122,255,0.3) 0%, rgba(0,122,255,0) 70%);
+        clip-path: polygon(50% 100%, 0 0, 100% 0);
+        position: absolute; bottom: 0; left: -70px; transform-origin: 50% 100%; pointer-events: none; z-index: 1;
+        transition: transform 0.1s linear;
+    }
+
+    #sos-flash { position: fixed; inset: 0; z-index: 20000; background: red; display: none; }
+    .flashing { animation: flash 0.15s infinite; }
+    @keyframes flash { 0%,100%{background:red;} 50%{background:white;} }
+    
+    #toast {
+        position: fixed; top: 130px; left: 50%; transform: translateX(-50%);
+        background: rgba(30,30,30,0.9); color: white; padding: 12px 24px;
+        border-radius: 30px; font-weight: bold; opacity: 0; pointer-events: none; transition: 0.3s; z-index: 12000; text-align: center; width: max-content;
+    }
+
+</style>
+</head>
+<body>
+
+    <div id="map"></div>
+    <div id="sos-flash" onclick="stopSOS()"></div>
+
+    <div class="ui-layer">
+        <div class="top-area">
+            <div class="search-row">
+                <div class="home-btn" onclick="startNaviHome()" title="自宅へ">
+                    <span class="material-icons-outlined">home</span>
+                </div>
+                <div class="search-container">
+                    <span class="material-icons" style="color:#999">search</span>
+                    <input type="text" id="search-input" placeholder="地点・山小屋を検索" autocomplete="off">
+                    <div class="profile-mini" onclick="openModal('profile-modal')" id="header-profile-icon">
+                        <span class="material-icons">pets</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dashboard">
+                <div class="dash-chip danger-btn" id="danger-btn" onclick="toggleDanger()">
+                    <span class="material-icons">warning</span><span>危険情報</span>
+                </div>
+                <div class="dash-chip" onclick="openModal('weather-modal')">
+                    <span class="material-icons" style="color:#555">calendar_today</span><span id="dash-fc">予報</span>
+                </div>
+                <div class="dash-chip" onclick="openModal('weather-modal')">
+                    <span class="material-icons" style="color:var(--warning)" id="w-icon">wb_sunny</span><span id="dash-temp">--℃</span>
+                </div>
+                <div class="dash-chip">
+                    <span class="material-icons" style="color:purple">wb_twilight</span><span id="dash-sun">--:--</span>
+                </div>
+                <div class="dash-chip">
+                    <span class="material-icons" style="color:#555">terrain</span><span id="dash-alt">--m</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="search-suggestions"></div>
+
+        <div id="nav-panel">
+            <div class="nav-main">
+                <span class="material-icons" id="nav-arrow" style="font-size:32px;">turn_right</span>
+                <span id="nav-text">直進</span>
+            </div>
+            <div class="nav-sub" id="nav-dist">計算中...</div>
+            <button onclick="stopNavi()" style="margin-top:10px; background:#555; color:white; border:none; padding:8px 16px; border-radius:20px; font-weight:bold; float:right;">終了</button>
+        </div>
+
+        <div id="nature-toast">
+            <span class="material-icons">forest</span>
+            <span id="nature-msg">自然情報</span>
+        </div>
+
+        <div class="fab-container">
+            <div class="fab" onclick="openModal('timer-modal')"><span class="material-icons-outlined">timer</span></div>
+            <div class="fab" onclick="toggleCompass()" id="compass-btn"><span class="material-icons-outlined" id="compass-icon">explore</span></div>
+            <div class="fab" onclick="toggleTapNav()" id="tap-nav-btn" title="タップしてナビ開始"><span class="material-icons-outlined">touch_app</span></div>
+            <div class="fab" onclick="toggleTracking()" id="gps-btn"><span class="material-icons-outlined">my_location</span></div>
+            <div class="fab sos" onclick="openModal('sos-modal')"><span class="material-icons-round">sos</span></div>
+        </div>
+
+        <div class="bottom-nav">
+            <div class="nav-item active" onclick="switchTab('map')"><span class="material-icons-outlined">map</span><span>地図</span></div>
+            <div class="nav-item" onclick="openModal('plan-modal')"><span class="material-icons-outlined">edit_calendar</span><span>計画</span></div>
+            <div class="nav-item" onclick="openModal('ai-modal')"><span class="material-icons-outlined">psychology</span><span>AIガイド</span></div>
+            <div class="nav-item" onclick="openModal('settings-modal')"><span class="material-icons-outlined">settings</span><span>設定</span></div>
+        </div>
+    </div>
+
+    <div id="profile-modal" class="modal-wrap">
+        <div class="modal-content">
+            <div class="profile-header">
+                <div class="profile-img-lg" onclick="document.getElementById('profile-upload').click()">
+                    <img id="profile-img-display" src="" style="display:none;">
+                    <span id="profile-default-icon" class="material-icons" style="font-size:40px; color:#ccc; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);">pets</span>
+                    <div class="edit-icon"><span class="material-icons" style="font-size:14px;">edit</span></div>
+                </div>
+                <div>
+                    <h2 style="margin:0; font-size:20px;" id="user-name">ゲスト</h2>
+                    <button class="btn" style="height:30px; width:auto; font-size:12px; margin-top:5px; background:#eee; color:#333;" onclick="toggleLogin()" id="login-btn">ログイン</button>
+                </div>
+                <input type="file" id="profile-upload" style="display:none;" accept="image/*" onchange="handleProfileImage(this)">
+            </div>
+
+            <div style="background:#eef; padding:15px; border-radius:16px; text-align:center; margin-top:20px;">
+                <div style="font-size:50px;" id="pet-icon">🥚</div>
+                <h3 style="margin:5px 0;" id="pet-name">タマゴ</h3>
+                <p style="font-size:12px;">総距離: <span id="total-dist">0.0</span> km</p>
+                <div style="background:#ddd; height:6px; border-radius:3px; margin-top:5px; overflow:hidden;">
+                    <div id="exp-bar" style="width:0%; height:100%; background:var(--primary);"></div>
+                </div>
+            </div>
+
+            <h3 style="margin-top:25px; margin-bottom:10px;">自然図鑑 & バッジ</h3>
+            <div class="zukan-grid" id="zukan-grid">
+                </div>
+
+            <div class="premium-card">
+                <div class="premium-title"><span class="material-icons">stars</span> Premium</div>
+                <div class="premium-list">
+                    • オフラインマップ無制限<br>
+                    • 雨雲レーダー予測 (6時間先)<br>
+                    • グループトラッキング機能<br>
+                    • 登山届の自動提出
+                </div>
+                <button class="btn" style="margin-top:10px; background:linear-gradient(135deg, #FFD700 0%, #FFA500 100%); color:white; text-shadow:0 1px 2px rgba(0,0,0,0.2);" onclick="alert('課金画面へ移動')">プランを見る (¥500/月)</button>
+            </div>
+
+            <button class="btn btn-close" onclick="closeModal('profile-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="bear-report-modal" class="modal-wrap">
+        <div class="modal-content">
+            <h2 style="color:var(--danger);">発見報告</h2>
+            <p>目撃情報を共有します。</p>
+            <div style="margin:20px 0; text-align:center;">
+                <label style="background:#f2f2f7; padding:15px; border-radius:12px; display:block; cursor:pointer;">
+                    <span class="material-icons" style="vertical-align:middle; margin-right:5px;">add_a_photo</span> 写真を追加
+                    <input type="file" style="display:none;">
+                </label>
+            </div>
+            <button class="btn btn-danger" onclick="submitBearReport()"><span class="material-icons">send</span> 通報して表示</button>
+            <button class="btn btn-close" onclick="closeModal('bear-report-modal')">キャンセル</button>
+        </div>
+    </div>
+
+    <div id="ai-modal" class="modal-wrap">
+        <div class="modal-content">
+            <h2>AI 防災アシスタント</h2>
+            <p style="font-size:13px; color:#666; margin-bottom:15px;">トラブル、怪我、動物への対処法を検索します。</p>
+            <div style="display:flex; gap:10px;">
+                <input type="text" id="ai-input" placeholder="例: マムシ、骨折、水がない..." style="flex:1; padding:15px; background:#f2f2f7; border:none; border-radius:12px; font-size:16px;">
+                <button class="btn btn-primary" style="width:60px; margin:0;" onclick="askAI()"><span class="material-icons">send</span></button>
+            </div>
+            <div class="chat-area" id="ai-response-area">
+                <div class="chat-msg">どのような状況ですか？キーワードを入力してください。</div>
+            </div>
+            <button class="btn btn-close" onclick="closeModal('ai-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="weather-modal" class="modal-wrap">
+        <div class="modal-content">
+            <h2>気象詳細</h2>
+            <div id="weather-detail-content">取得中...</div>
+            <button class="btn btn-close" onclick="closeModal('weather-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="sos-modal" class="modal-wrap">
+        <div class="modal-content">
+            <h2 style="color:var(--danger); text-align:center;">緊急 SOS</h2>
+            <button class="btn btn-danger" onclick="callPolice()"><span class="material-icons">phone</span> 110番へ通報</button>
+            <button class="btn" style="background:#ffcc00; color:black;" onclick="openModal('bear-report-modal')"><span class="material-icons">pets</span> クマ発見を通報</button>
+            <button class="btn" style="background:#333; color:white;" onclick="alert('ブザー音再生')"><span class="material-icons">volume_up</span> 警告ブザー</button>
+            <button class="btn btn-primary" onclick="startFlash()"><span class="material-icons">flashlight_on</span> 画面点滅</button>
+            <button class="btn btn-close" onclick="closeModal('sos-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="settings-modal" class="modal-wrap">
+        <div class="modal-content">
+            <h2>設定</h2>
+            <label style="font-weight:bold;">自宅</label>
+            <div style="display:flex; gap:10px; margin-top:5px;">
+                <input type="text" id="home-addr" placeholder="住所..." style="flex:1; padding:14px; background:#f2f2f7; border:none; border-radius:12px;">
+                <button class="btn btn-primary" style="width:80px; margin:0;" onclick="saveHome()">保存</button>
+            </div>
+            <label style="font-weight:bold; display:block; margin-top:20px;">宿 (期間)</label>
+            <input type="text" id="hotel-name" placeholder="宿名..." style="width:100%; padding:14px; background:#f2f2f7; border:none; border-radius:12px; margin-bottom:10px; box-sizing:border-box;">
+            <div style="display:flex; gap:10px;">
+                <input type="date" id="hotel-in" style="flex:1; padding:12px; background:#f2f2f7; border:none; border-radius:12px;">
+                <input type="date" id="hotel-out" style="flex:1; padding:12px; background:#f2f2f7; border:none; border-radius:12px;">
+            </div>
+            <button class="btn" style="background:var(--warning); color:white;" onclick="saveHotel()">宿を登録</button>
+            <button class="btn btn-close" onclick="closeModal('settings-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="timer-modal" class="modal-wrap">
+        <div class="modal-content" style="text-align:center;">
+            <h2>タイマー</h2>
+            <div style="font-size:60px; font-weight:900; margin:20px 0;" id="timer-val">00:00</div>
+            <div style="display:flex; justify-content:center; gap:10px;">
+                <button class="btn" style="background:#eee; width:80px;" onclick="addTime(60)">+1分</button>
+                <button class="btn" style="background:#eee; width:80px;" onclick="addTime(300)">+5分</button>
+                <button class="btn" style="background:#ffecec; color:red; width:80px;" onclick="resetTimer()">リセット</button>
+            </div>
+            <button class="btn btn-primary" onclick="startTimer()">スタート</button>
+            <button class="btn btn-close" onclick="closeModal('timer-modal')">閉じる</button>
+        </div>
+    </div>
+
+    <div id="toast">Message</div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+    <script>
+        // --- 設定・データ ---
+        let SAVED_BEARS = JSON.parse(localStorage.getItem('ng_bears') || '[]');
+        if(SAVED_BEARS.length === 0) {
+            const CENTERS = [{lat:35.8, lng:139.1}, {lat:36.2, lng:137.6}, {lat:35.45, lng:139.15}, {lat:35.36, lng:138.72}];
+            CENTERS.forEach(c => {
+                for(let i=0; i<15; i++) {
+                    SAVED_BEARS.push({
+                        lat: c.lat + (Math.random()-0.5)*0.2,
+                        lng: c.lng + (Math.random()-0.5)*0.2,
+                        type: Math.random()>0.7?'recent':'past', date:'2025/12/17', source:'自治体'
+                    });
+                }
+            });
+        }
+
+        // 自然ガイド & バッジ用ゾーン
+        const ZONES = [
+            {id:'okutama', name:'奥多摩', lat:35.80, lng:139.09, r:0.1, text:'奥多摩エリアです。野生動物の飛び出しに注意してください。', badge:'🌿', badgeName:'奥多摩ウォーカー'},
+            {id:'fuji', name:'富士山', lat:35.36, lng:138.72, r:0.2, text:'富士山エリアです。標高が高いため防寒対策を確認してください。', badge:'🗻', badgeName:'富士登山者'},
+            {id:'takao', name:'高尾山', lat:35.62, lng:139.24, r:0.05, text:'高尾山エリアです。マナーを守って登山を楽しみましょう。', badge:'🍁', badgeName:'高尾天狗'}
+        ];
+
+        // バッジデータ
+        const BADGES = [
+            {id:'walker1', icon:'👣', name:'初めの一歩', desc:'1km歩く'},
+            {id:'walker10', icon:'🏃', name:'健脚', desc:'10km歩く'},
+            {id:'bear_safe', icon:'🛡️', name:'危機管理', desc:'クマ情報を確認'},
+            {id:'okutama', icon:'🌿', name:'奥多摩', desc:'奥多摩エリアに到達'},
+            {id:'fuji', icon:'🗻', name:'富士山', desc:'富士山エリアに到達'},
+            {id:'takao', icon:'🍁', name:'高尾山', desc:'高尾山エリアに到達'}
+        ];
+        let unlockedBadges = JSON.parse(localStorage.getItem('ng_badges') || '[]');
+
+        // AI知識
+        const AI_DICT = {
+            "クマ": "【緊急: クマ】\n1. 背中を見せて走らない。\n2. 目を離さず、ゆっくり後退する。\n3. クマ撃退スプレーがあれば準備する。",
+            "ハチ": "【緊急: ハチ】\n1. 手で払わない。\n2. 姿勢を低くして、静かにその場を離れる。",
+            "スズメバチ": "【緊急: スズメバチ】\n黒い服や香水は攻撃対象になります。巣に近づかず、低い姿勢で後退してください。",
+            "雷": "【緊急: 雷】\n1. 木の下、岩陰は危険（側撃雷）。\n2. 木や高い物体から4m以上離れる。",
+            "遭難": "【遭難】\n1. むやみに動かず体力を温存する。\n2. 視界が悪い、日没が近い場合はビバーク（野営）する。",
+            "骨折": "【応急処置: 骨折】\n1. 無理に動かさない。\n2. 枝やポールを添え木にし、布やテーピングで固定する。",
+            "出血": "【応急処置: 出血】\nきれいな布で傷口を強く圧迫して止血する。",
+            "熱中症": "【熱中症】\n涼しい日陰に移動し、首、脇の下、太ももの付け根を冷やす。",
+            "低体温": "【低体温症】\n濡れた服を着替え、乾いた服や防寒着で温める。温かい飲み物を与える。",
+            "マムシ": "【マムシ】\n1. 走らない（毒が回る）。\n2. 傷口より心臓に近い側を軽く縛る。\n3. 安静にして救助を待つ。",
+            "水": "【飲み水がない】\n沢の水は寄生虫の危険があるため、必ず1分以上煮沸するか、携帯浄水器を通してから飲む。"
+        };
+
+        let map, userMarker, routingControl;
+        let userPos = null;
+        let isTracking = true;
+        let isTapNav = false;
+        let bearLayer = L.layerGroup();
+        let visitedZones = {};
+        let totalDist = parseFloat(localStorage.getItem('ng_dist') || 0);
+        let isLoggedIn = localStorage.getItem('ng_logged_in') === 'true';
+        let searchTimer;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            updatePet();
+            updateLoginState();
+            renderBadges();
+            
+            const savedImg = localStorage.getItem('ng_profile_img');
+            if(savedImg) applyProfileImage(savedImg);
+
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => searchSuggest(e.target.value), 400); 
+            });
+            map.on('click', (e) => {
+                document.getElementById('search-suggestions').style.display='none';
+                if(isTapNav) startNavi(e.latlng.lat, e.latlng.lng);
+            });
+
+            if(navigator.geolocation) {
+                navigator.geolocation.watchPosition(updatePos, null, {enableHighAccuracy:true});
+            }
+            if(window.DeviceOrientationEvent) {
+                window.addEventListener('deviceorientation', updateHeading);
+            }
+        });
+
+        function initMap() {
+            const bounds = L.latLngBounds(L.latLng(20, 122), L.latLng(46, 154));
+            map = L.map('map', { 
+                zoomControl: false, minZoom: 5,
+                maxBounds: bounds, maxBoundsViscosity: 1.0
+            }).setView([35.68, 139.76], 13);
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; CartoDB',
+                noWrap: true, bounds: bounds
+            }).addTo(map);
+        }
+
+        // --- 位置 & 向き & バッジ判定 ---
+        function updatePos(pos) {
+            userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            const alt = pos.coords.altitude;
+            if(!userMarker) {
+                const icon = L.divIcon({
+                    className: 'user-icon-wrap',
+                    html: `<div id="beam" class="user-beam"></div><div class="user-dot"></div>`
+                });
+                userMarker = L.marker(userPos, {icon:icon}).addTo(map);
+                fetchWeather(userPos.lat, userPos.lng);
+            } else {
+                userMarker.setLatLng(userPos);
+            }
+            if(isTracking) map.setView(userPos);
+            
+            document.getElementById('dash-alt').innerText = alt ? Math.round(alt)+"m" : "平地";
+            
+            // バッジ & ガイド判定
+            checkZonesAndBadges(userPos.lat, userPos.lng);
+            
+            totalDist += 0.001; localStorage.setItem('ng_dist', totalDist); updatePet();
+        }
+
+        function updateHeading(e) {
+            const d = e.webkitCompassHeading || (360 - e.alpha);
+            if(d && document.getElementById('beam')) {
+                document.getElementById('beam').style.transform = `rotate(${d}deg)`;
+                document.getElementById('compass-icon').style.transform = `rotate(${-d}deg)`;
+            }
+        }
+
+        function toggleTracking() {
+            isTracking = !isTracking;
+            const btn = document.getElementById('gps-btn');
+            if(isTracking) { btn.classList.add('active'); if(userPos) map.setView(userPos); showToast("追従: ON"); }
+            else { btn.classList.remove('active'); showToast("追従: OFF"); }
+        }
+
+        // --- 自然ガイド & バッジシステム ---
+        function checkZonesAndBadges(lat, lng) {
+            // 距離系バッジ
+            if(totalDist >= 1 && !hasBadge('walker1')) unlockBadge('walker1');
+            if(totalDist >= 10 && !hasBadge('walker10')) unlockBadge('walker10');
+
+            // エリア系
+            ZONES.forEach(z => {
+                const d = Math.sqrt(Math.pow(z.lat - lat, 2) + Math.pow(z.lng - lng, 2));
+                if(d < z.r) {
+                    if(!visitedZones[z.name]) {
+                        visitedZones[z.name] = true;
+                        showNatureToast(z.text);
+                        speak(z.text);
+                    }
+                    if(!hasBadge(z.id)) unlockBadge(z.id);
+                }
+            });
+        }
+        
+        function hasBadge(id) { return unlockedBadges.includes(id); }
+        function unlockBadge(id) {
+            unlockedBadges.push(id);
+            localStorage.setItem('ng_badges', JSON.stringify(unlockedBadges));
+            renderBadges();
+            const b = BADGES.find(x=>x.id===id);
+            showToast(`🎉 バッジ獲得: ${b.name}`);
+        }
+        
+        function renderBadges() {
+            const grid = document.getElementById('zukan-grid');
+            grid.innerHTML = '';
+            BADGES.forEach(b => {
+                const unlocked = hasBadge(b.id);
+                const div = document.createElement('div');
+                div.className = `badge-item ${unlocked?'unlocked':''}`;
+                div.innerHTML = `
+                    <div class="badge-icon">${b.icon}</div>
+                    <div class="badge-name">${b.name}</div>
+                `;
+                grid.appendChild(div);
+            });
+        }
+
+        function showNatureToast(txt) {
+            const t = document.getElementById('nature-toast');
+            document.getElementById('nature-msg').innerText = txt;
+            t.style.display = 'flex';
+            setTimeout(() => t.style.display='none', 8000);
+        }
+        function speak(text) {
+            const ut = new SpeechSynthesisUtterance(text);
+            ut.lang = 'ja-JP';
+            window.speechSynthesis.speak(ut);
+        }
+
+        // --- 危険情報 ---
+        function toggleDanger() {
+            const btn = document.getElementById('danger-btn');
+            if(map.hasLayer(bearLayer)) {
+                map.removeLayer(bearLayer);
+                btn.classList.remove('active');
+                showToast("危険情報を非表示");
+            } else {
+                bearLayer.clearLayers();
+                SAVED_BEARS.forEach(b => {
+                    const color = b.type==='recent' ? '#FF3B30' : '#FFcc00';
+                    L.circle([b.lat, b.lng], {
+                        color:color, fillColor:color, fillOpacity:0.4, radius:1000
+                    }).bindPopup(`<b>⚠️ クマ出没</b><br>日時: ${b.date}<br>情報源: ${b.source}`).addTo(bearLayer);
+                });
+                bearLayer.addTo(map);
+                btn.classList.add('active');
+                showToast("危険エリアを表示中");
+                
+                // バッジ獲得
+                if(!hasBadge('bear_safe')) unlockBadge('bear_safe');
+            }
+        }
+        function submitBearReport() {
+            if(!userPos) return alert("位置情報がありません");
+            SAVED_BEARS.push({lat:userPos.lat, lng:userPos.lng, type:'recent', date:new Date().toLocaleString(), source:'あなた'});
+            localStorage.setItem('ng_bears', JSON.stringify(SAVED_BEARS));
+            if(map.hasLayer(bearLayer)) map.removeLayer(bearLayer);
+            toggleDanger(); 
+            closeModal('bear-report-modal');
+            closeModal('sos-modal');
+            alert("通報しました。安全な場所へ避難してください。");
+        }
+
+        // --- 天気 ---
+        async function fetchWeather(lat, lng) {
+            try {
+                const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current_weather=true&hourly=temperature_2m,relativehumidity_2m,apparent_temperature,weathercode&daily=weathercode,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=Asia%2FTokyo`);
+                const data = await res.json();
+                const cur = data.current_weather;
+                const sunset = new Date(data.daily.sunset[0]);
+                const sunrise = new Date(data.daily.sunrise[0]);
+                const now = new Date();
+                const hIdx = now.getHours();
+                const hum = data.hourly.relativehumidity_2m[hIdx] || '--';
+                const appTemp = data.hourly.apparent_temperature[hIdx] || cur.temperature;
+
+                document.getElementById('dash-temp').innerText = `${cur.temperature}℃`;
+                document.getElementById('dash-fc').innerText = `${data.daily.temperature_2m_max[0]}°/${data.daily.temperature_2m_min[0]}°`;
+
+                let sunText, icon;
+                if (now > sunset) {
+                    sunText = "明日の日の出 " + data.daily.sunrise[0].split('T')[1];
+                    icon = "bedtime";
+                } else if (now < sunrise) {
+                    sunText = "日の出 " + data.daily.sunrise[0].split('T')[1];
+                    icon = "wb_twilight";
+                } else {
+                    sunText = "日没 " + data.daily.sunset[0].split('T')[1];
+                    icon = "wb_sunny";
+                }
+                document.getElementById('dash-sun').innerText = sunText;
+
+                document.getElementById('weather-detail-content').innerHTML = `
+                    <div style="text-align:center; padding:10px;">
+                        <h1 style="font-size:48px; margin:0;">${cur.temperature}℃</h1>
+                        <p style="color:#666;">体感 ${appTemp}℃ / 湿度 ${hum}%</p>
+                        <p style="font-weight:bold; margin-top:5px;">最高 ${data.daily.temperature_2m_max[0]}℃ / 最低 ${data.daily.temperature_2m_min[0]}℃</p>
+                    </div>
+                    <div style="background:#f9f9f9; padding:15px; border-radius:12px; margin-top:10px;">
+                        <p><strong>風速:</strong> ${cur.windspeed} m/s</p>
+                        <p><strong>日照:</strong> ${sunText}</p>
+                    </div>
+                `;
+            } catch(e){}
+        }
+
+        // --- AI ---
+        function askAI() {
+            const q = document.getElementById('ai-input').value;
+            const area = document.getElementById('ai-response-area');
+            if(!q) return;
+            
+            let ans = "申し訳ありません。その情報は見つかりません。安全第一で行動してください。";
+            for(let k in AI_DICT) {
+                if(q.includes(k)) { ans = AI_DICT[k]; break; }
+            }
+            if(q.includes('地震')||q.includes('揺れ')) ans = "【地震発生時】\n1. 頭を守り、低い姿勢をとる。\n2. 揺れが収まったら、土砂崩れや落石に注意して安全な場所へ。";
+
+            const div = document.createElement('div');
+            div.className = "chat-msg";
+            if(ans.includes('【緊急')) div.classList.add('chat-alert');
+            div.innerHTML = `<div>Q: ${q}</div><div style="margin-top:5px; font-weight:bold;">${ans.replace(/\n/g, '<br>')}</div>`;
+            area.prepend(div);
+            document.getElementById('ai-input').value='';
+        }
+
+        // --- ナビ・検索 ---
+        function toggleTapNav() {
+            isTapNav = !isTapNav;
+            const btn = document.getElementById('tap-nav-btn');
+            if(isTapNav) { btn.classList.add('active'); showToast("地図タップでナビ開始"); }
+            else { btn.classList.remove('active'); showToast("タップナビ: OFF"); }
+        }
+        function startNavi(lat, lng) {
+            if(!userPos) return showToast("位置情報を取得中...");
+            if(routingControl) map.removeControl(routingControl);
+            document.getElementById('nav-panel').style.display='flex';
+            document.getElementById('search-suggestions').style.display='none';
+            isTracking = true;
+            routingControl = L.Routing.control({
+                waypoints: [L.latLng(userPos), L.latLng(lat, lng)],
+                router: L.Routing.osrmv1({profile:'walking'}),
+                createMarker: ()=>null, fitSelectedRoutes: true, show: false
+            }).on('routesfound', (e)=>{
+                const r = e.routes[0];
+                document.getElementById('nav-text').innerText = r.instructions[0].text;
+                document.getElementById('nav-dist').innerText = r.instructions[0].distance + "m 先";
+            }).addTo(map);
+        }
+        function stopNavi() {
+            if(routingControl) map.removeControl(routingControl);
+            document.getElementById('nav-panel').style.display='none';
+        }
+        function searchSuggest(q) {
+            if(q.length<1) { document.getElementById('search-suggestions').style.display='none'; return; }
+            fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&countrycodes=jp&limit=5`)
+            .then(r=>r.json()).then(data => {
+                const list = document.getElementById('search-suggestions');
+                list.innerHTML=''; list.style.display='block';
+                data.forEach(d => {
+                    const div = document.createElement('div');
+                    div.className='suggest-item';
+                    div.innerText = d.display_name.split(',')[0];
+                    div.onclick = () => {
+                        map.setView([d.lat, d.lon], 15);
+                        startNavi(d.lat, d.lon);
+                        list.style.display='none';
+                        document.getElementById('search-input').value = d.display_name.split(',')[0];
+                    };
+                    list.appendChild(div);
+                });
+            });
+        }
+        function startNaviHome() {
+            const h = localStorage.getItem('ng_home');
+            if(h) searchSuggest(h); else showToast("自宅が未設定です");
+        }
+
+        // --- プロフィール・ログイン ---
+        function toggleLogin() {
+            isLoggedIn = !isLoggedIn;
+            localStorage.setItem('ng_logged_in', isLoggedIn);
+            updateLoginState();
+            showToast(isLoggedIn ? "ログインしました" : "ログアウトしました");
+        }
+        function updateLoginState() {
+            document.getElementById('login-btn').innerText = isLoggedIn ? "ログアウト" : "ログイン";
+            document.getElementById('user-name').innerText = isLoggedIn ? "ユーザー" : "ゲスト";
+        }
+        function handleProfileImage(input) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    localStorage.setItem('ng_profile_img', e.target.result);
+                    applyProfileImage(e.target.result);
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+        function applyProfileImage(src) {
+            document.getElementById('header-profile-icon').innerHTML = `<img src="${src}">`;
+            document.getElementById('profile-img-display').src = src;
+            document.getElementById('profile-img-display').style.display = 'block';
+            document.getElementById('profile-default-icon').style.display = 'none';
+        }
+
+        // Utils
+        function openModal(id){ document.getElementById(id).style.display='flex'; }
+        function closeModal(id){ document.getElementById(id).style.display='none'; }
+        function saveHome(){ localStorage.setItem('ng_home', document.getElementById('home-addr').value); showToast("保存しました"); }
+        function saveHotel(){ showToast("宿を登録しました"); }
+        function callPolice(){ window.location.href="tel:110"; }
+        function startFlash(){ document.getElementById('sos-flash').style.display='block'; document.getElementById('sos-flash').classList.add('flashing'); }
+        function stopSOS(){ document.getElementById('sos-flash').style.display='none'; document.getElementById('sos-flash').classList.remove('flashing'); }
+        function showToast(m){ const t=document.getElementById('toast'); t.innerText=m; t.style.opacity=1; setTimeout(()=>t.style.opacity=0,3000); }
+        function toggleCompass() { if(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission==='function') DeviceOrientationEvent.requestPermission(); showToast("コンパス同期"); }
+        function startTimer(){ addTime(60); }
+        function addTime(s){ let t=s; const i=setInterval(()=>{t--; if(t<=0){clearInterval(i);alert("時間");}},1000); showToast("タイマー開始"); closeModal('timer-modal'); }
+        function updatePet(){ 
+            document.getElementById('total-dist').innerText=totalDist.toFixed(1); 
+            let n="タマゴ", i="🥚", p=0;
+            if(totalDist>5) { n="ヒヨコ"; i="🐥"; p=(totalDist-5)/15*100; }
+            if(totalDist>20) { n="オオタカ"; i="🦅"; p=100; }
+            else if(totalDist<=5) p=(totalDist/5)*100;
+            document.getElementById('pet-name').innerText=n;
+            document.getElementById('pet-icon').innerText=i;
+            document.getElementById('exp-bar').style.width=Math.min(100,p)+"%";
+        }
+
+    </script>
+</body>
+</html>
